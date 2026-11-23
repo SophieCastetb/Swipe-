@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Swipe+</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="head">
+    <div class="brand">
+      <!-- Logo drawn inline so it matches the toolbar icon -->
+      <svg class="mark" viewBox="0 0 32 32" role="img" aria-label="Swipe+ logo">
+        <rect width="32" height="32" rx="8" fill="#5b3df5"/>
+        <rect x="5" y="8" width="22" height="15" rx="3" fill="#fff"/>
+        <rect x="5" y="11.5" width="22" height="3.5" fill="#1d1b3a"/>
+        <rect x="8" y="18.5" width="7" height="2" rx="1" fill="#b9b3ee"/>
+        <circle cx="24" cy="23" r="6" fill="#ff4d4d" stroke="#fff" stroke-width="1.5"/>
+        <path d="M24 20.2v5.6M21.2 23h5.6" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>
+      </svg>
+      <h1>Swipe+</h1>
+    </div>
+    <div class="head-end">
+      <span class="total" id="total" aria-live="polite"></span>
+      <button class="icon-btn" id="popout" title="Open in its own window" aria-label="Open in its own window">&#10697;</button>
+    </div>
+  </header>
+
+  <div class="bar">
+    <label for="sort">Sort by</label>
+    <select id="sort">
+      <option value="exp">Expiring soonest</option>
+      <option value="bal">Highest balance</option>
+      <option value="used">Most used</option>
+      <option value="type">Type</option>
+      <option value="name">Name (A–Z)</option>
+    </select>
+  </div>
+
+  <main id="list" aria-label="Your cards"></main>
+
+  <section class="add">
+    <button class="primary wide" id="toggleAdd" aria-expanded="false" aria-controls="addPanel">+ Add a card</button>
+
+    <div class="panel" id="addPanel" hidden>
+      <div class="field full">
+        <label for="name">Card name</label>
+        <input id="name" type="text" placeholder="e.g. Target gift card" autocomplete="off">
+      </div>
+
+      <div class="field">
+        <label for="type">Type</label>
+        <select id="type">
+          <option value="gift">Gift card</option>
+          <option value="credit">Store credit</option>
+          <option value="prepaid">Prepaid Visa/MC</option>
+          <option value="rewards">Rewards</option>
+          <option value="other">Other</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="bal">Balance ($)</label>
+        <input id="bal" type="number" step="0.01" min="0" placeholder="0.00" inputmode="decimal">
+      </div>
+
+      <div class="field full">
+        <label for="site">Store website <span>(highlights the card when you shop there)</span></label>
+        <input id="site" type="text" placeholder="target.com" autocomplete="off" autocapitalize="off" spellcheck="false">
+      </div>
+
+      <div class="field">
+        <label for="num">Card number <span>(optional)</span></label>
+        <input id="num" type="text" inputmode="numeric" autocomplete="off">
+      </div>
+
+      <div class="field">
+        <label for="pin">PIN <span>(optional)</span></label>
+        <input id="pin" type="text" autocomplete="off">
+      </div>
+
+      <div class="field full">
+        <label for="exp">Expiry date <span>(we'll remind you before it runs out)</span></label>
+        <input id="exp" type="date">
+      </div>
+
+      <p class="note full">🔒 Everything stays in this browser. Nothing is uploaded.</p>
+
+      <button class="primary" id="add">Save card</button>
+      <button id="cancelAdd">Cancel</button>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <button class="ghost" id="export">Export cards</button>
+    <button class="ghost" id="import">Import cards</button>
+    <input type="file" id="file" accept="application/json,.json" hidden>
+  </footer>
+
+  <script src="popup.js"></script>
+</body>
+</html>
