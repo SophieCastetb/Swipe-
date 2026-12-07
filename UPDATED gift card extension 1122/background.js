@@ -91,6 +91,66 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && changes.cards) check();
 });
 
+// ---- Remind the user when they land on a store that has a card ----
+const STORE_NOTE_KEY = "storeNotified"; // { cardKey: "YYYY-MM-DD" } = last reminder day
+
+// Hostname of a web page URL, without "www."; empty for browser-internal pages
+function siteFromUrl(url) {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return "";
+    return u.hostname.replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+}
+
+// Same rule the popup uses for "Use here": exact site or a subdomain of it
+const siteMatches = (host, site) => !!site && (host === site || host.endsWith("." + site));
+
+async function checkStore(url) {
+  const host = siteFromUrl(url);
+  if (!host) return;
+
+  const data = await chrome.storage.local.get(["cards", STORE_NOTE_KEY]);
+  const cards = data.cards || [];
+  const seen = data.storeNotified || {};
+  const today = new Date().toISOString().slice(0, 10);
+  let changed = false;
+
+  for (const c of cards) {
+    if (!c.site || !(Number(c.balance) > 0)) continue; // nothing usable to remind about
+    if (!siteMatches(host, c.site)) continue;
+    if (c.exp && daysLeft(c) < 1) continue;            // expired, can't be used
+
+    const key = keyOf(c);
+    if (seen[key] === today) continue;                  // already reminded today
+    seen[key] = today;
+    changed = true;
+
+    chrome.notifications.create("use-" + key, {
+      type: "basic",
+      iconUrl: "icons/icon128.png",
+      title: "You have a card for this store",
+      message: `${c.name} has ${money(c.balance)} left. Use it on this purchase.`,
+      priority: 1,
+    });
+  }
+
+  if (changed) {
+    // Forget reminder days from earlier, so the stored data stays small
+    for (const k of Object.keys(seen)) if (seen[k] !== today) delete seen[k];
+    await chrome.storage.local.set({ [STORE_NOTE_KEY]: seen });
+  }
+}
+
+// Fires when a tab starts a new page or its address changes
+chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
+  if ((info.url || info.status === "complete") && tab.url) {
+    checkStore(tab.url).catch((e) => console.error("Swipe+ store check failed", e));
+  }
+});
+
 // Clicking a notification opens the wallet window
 chrome.notifications.onClicked.addListener((id) => {
   chrome.notifications.clear(id);
