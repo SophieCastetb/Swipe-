@@ -55,6 +55,7 @@ UPDATED gift card extension 1122/
 ├── popup.css       Styles (light and dark mode)
 ├── popup.js        Card list, add/subtract/delete, sorting, import/export
 └── icons/          Toolbar and notification icons (16, 32, 48, 128 px)
+
 ## Notes and limitations
 Store matching uses the website you entered. A card saved for target.com also matches www.target.com and other subdomains, but not other domains like target.ca.
 Reminders only fire while Chrome is running. Expiry checks run every 3 hours and also whenever you change your cards.
