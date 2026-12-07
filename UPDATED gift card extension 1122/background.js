@@ -92,9 +92,19 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 
 // ---- Remind the user when they land on a store that has a card ----
-const STORE_NOTE_KEY = "storeNotified"; // { cardKey: "YYYY-MM-DD" } = last reminder day
+// ---- Remind the user when they land on a store that has a card ----
+const TAB_STATE_KEY = "tabStore"; // { tabId: { host, rank } } kept in session storage
 
-// Hostname of a web page URL, without "www."; empty for browser-internal pages
+// Rank 1 = on the store, rank 2 = on a cart/checkout-style page
+const CHECKOUT_RE = /(^|[\/_-])(cart|basket|bag|checkout|payment|billing)([\/_.-]|$)/i;
+function rankFor(url) {
+  try {
+    return CHECKOUT_RE.test(new URL(url).pathname) ? 2 : 1;
+  } catch {
+    return 1;
+  }
+}
+
 function siteFromUrl(url) {
   try {
     const u = new URL(url);
@@ -104,52 +114,92 @@ function siteFromUrl(url) {
     return "";
   }
 }
-
-// Same rule the popup uses for "Use here": exact site or a subdomain of it
 const siteMatches = (host, site) => !!site && (host === site || host.endsWith("." + site));
 
-async function checkStore(url) {
-  const host = siteFromUrl(url);
-  if (!host) return;
+// Run checks one at a time so two quick tab events can't both read "rank 0"
+let storeQueue = Promise.resolve();
+function queueStoreCheck(tabId, url) {
+  storeQueue = storeQueue
+    .then(() => checkStore(tabId, url))
+    .catch((e) => console.error("Swipe+ store check failed", e));
+}
 
-  const data = await chrome.storage.local.get(["cards", STORE_NOTE_KEY]);
-  const cards = data.cards || [];
-  const seen = data.storeNotified || {};
-  const today = new Date().toISOString().slice(0, 10);
-  let changed = false;
-
-  for (const c of cards) {
-    if (!c.site || !(Number(c.balance) > 0)) continue; // nothing usable to remind about
-    if (!siteMatches(host, c.site)) continue;
-    if (c.exp && daysLeft(c) < 1) continue;            // expired, can't be used
-
-    const key = keyOf(c);
-    if (seen[key] === today) continue;                  // already reminded today
-    seen[key] = today;
-    changed = true;
-
-    chrome.notifications.create("use-" + key, {
-      type: "basic",
-      iconUrl: "icons/icon128.png",
-      title: "You have a card for this store",
-      message: `${c.name} has ${money(c.balance)} left. Use it on this purchase.`,
-      priority: 1,
-    });
-  }
-
-  if (changed) {
-    // Forget reminder days from earlier, so the stored data stays small
-    for (const k of Object.keys(seen)) if (seen[k] !== today) delete seen[k];
-    await chrome.storage.local.set({ [STORE_NOTE_KEY]: seen });
+async function setStoreBadge(tabId, count) {
+  try { // Required because tabs.onRemoved will try a tab that doesn't exist anymore.
+    if (count > 0) {
+      await chrome.action.setBadgeBackgroundColor({ color: "#12b886", tabId }); // Green because cards are supposed to be "used here".
+      await chrome.action.setBadgeText({ text: count ? String(count) : "", tabId });
+    } else {
+      await chrome.action.setBadgeText({ text: "", tabId });
+    }
+  } catch (e) {
+    // Tab might be closed, it's okay. 
   }
 }
 
-// Fires when a tab starts a new page or its address changes
-chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
-  if ((info.url || info.status === "complete") && tab.url) {
-    checkStore(tab.url).catch((e) => console.error("Swipe+ store check failed", e));
+async function checkStore(tabId, url) {
+  const host = siteFromUrl(url);
+  console.log("checkStore", { tabId, url, host });
+  const { cards = [] } = await chrome.storage.local.get("cards");
+  const session = await chrome.storage.session.get(TAB_STATE_KEY);
+  const tabs = session[TAB_STATE_KEY] || {};
+
+  const usable = cards.filter(
+    (c) => siteMatches(host, c.site) && Number(c.balance) > 0 && !(c.exp && daysLeft(c) < 1)
+  );
+
+  // Not on a store with a usable card: forget this tab
+  if (!host || !usable.length) {
+    if (tabs[tabId]) {
+      setStoreBadge(tabId, 0);
+      delete tabs[tabId];
+      await chrome.storage.session.set({ [TAB_STATE_KEY]: tabs });
+    }
+    return;
   }
+
+  const prev = tabs[tabId];
+  const prevRank = prev && prev.host === host ? prev.rank : 0;
+  const rank = rankFor(url);
+  tabs[tabId] = { host, rank };
+  await chrome.storage.session.set({ [TAB_STATE_KEY]: tabs });
+  setStoreBadge(tabId, usable.length);
+
+  if (rank <= prevRank) return; // nothing new to say
+  notifyStore(host, usable, rank);
+}
+
+function notifyStore(host, usable, rank) {
+  if (!usable.length) return;
+
+  const checkout = rank === 2;
+  const total = usable.reduce((s, c) => s + Number(c.balance), 0);
+
+  const title = checkout
+    ? "Before you pay!"
+    : usable.length === 1
+      ? "You have a card for this store"
+      : `You have ${usable.length} cards for this store`;
+
+  const what = usable.length === 1
+    ? `${usable[0].name} has ${money(total)} left.`
+    : `${usable.length} cards totaling ${money(total)}.`;
+
+  const action = checkout ? "Apply it before you check out." : "Use it before you buy.";
+
+  chrome.notifications.create(`use-${host}-${rank}`, {
+    type: "basic",
+    iconUrl: "icons/icon128.png",
+    title,
+    message: `${what} ${action}`,
+    priority: checkout ? 2 : 1,
+  });
+}
+
+chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
+  if ((info.url || info.status === "complete") && tab.url) queueStoreCheck(tabId, tab.url);
 });
+chrome.tabs.onRemoved.addListener((tabId) => queueStoreCheck(tabId, ""));
 
 // Clicking a notification opens the wallet window
 chrome.notifications.onClicked.addListener((id) => {
